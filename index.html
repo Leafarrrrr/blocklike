@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Blocklike</title>
+<meta name="description" content="A block-placement roguelite: place pieces, clear lines, and build a board full of jokers.">
+<meta name="theme-color" content="#070a18">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Blocklike">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect x=%272%27 y=%272%27 width=%2713%27 height=%2713%27 rx=%273%27 fill=%27%23e9425a%27/%3E%3Crect x=%2717%27 y=%272%27 width=%2713%27 height=%2713%27 rx=%273%27 fill=%27%23f2cc2c%27/%3E%3Crect x=%272%27 y=%2717%27 width=%2713%27 height=%2713%27 rx=%273%27 fill=%27%233cc56a%27/%3E%3Crect x=%2717%27 y=%2717%27 width=%2713%27 height=%2713%27 rx=%273%27 fill=%27%233f86f0%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="fx" aria-hidden="true"></canvas>
+
+<!-- Title -->
+<section id="scr-title" class="screen" aria-label="Title">
+  <div class="title-wrap">
+    <div class="logo" id="logo" aria-label="Blocklike"></div>
+    <p class="tagline">Place blocks. Clear lines. Bend the rules.</p>
+    <div class="title-btns">
+      <button class="btn primary big" id="btn-continue" hidden>Continue run</button>
+      <button class="btn primary big" id="btn-new">New run</button>
+      <div class="title-row">
+        <button class="btn" id="btn-howto">How to play</button>
+        <button class="btn" id="btn-collection">Collection</button>
+        <button class="btn" id="btn-settings-t">Settings</button>
+      </div>
+    </div>
+    <div class="title-stats" id="title-stats"></div>
+  </div>
+</section>
+
+<!-- New run -->
+<section id="scr-setup" class="screen" aria-label="New run">
+  <div class="setup-wrap">
+    <h1 class="setup-h">New run</h1>
+    <p class="setup-sub">Pick a board. Each one plays differently.</p>
+    <div class="boards" id="board-pick"></div>
+    <div class="setup-row">
+      <div>
+        <h2 class="setup-h2">Stake</h2>
+        <div class="stakes" id="stake-pick"></div>
+        <p class="stake-desc" id="stake-desc"></p>
+      </div>
+      <div class="seed-box">
+        <label for="seed-in" class="setup-h2">Seed <span class="opt">(optional)</span></label>
+        <input id="seed-in" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Random">
+        <p class="hint">Same seed = same pieces, shops and bosses.</p>
+      </div>
+    </div>
+    <div class="setup-actions">
+      <button class="btn" id="btn-setup-back">Back</button>
+      <button class="btn primary big" id="btn-start">Start run</button>
+    </div>
+  </div>
+</section>
+
+<!-- Game -->
+<section id="scr-game" class="screen" aria-label="Game">
+  <header class="topbar">
+    <div class="brand" aria-hidden="true">BLOCK<span>LIKE</span></div>
+    <ol class="track" id="track" aria-label="Run progress"></ol>
+    <div class="money" id="money" aria-live="polite">$0</div>
+    <nav class="tools" aria-label="Game menu">
+      <button class="tool" data-open="bag" title="Your bag of pieces">BL_ICON_bag<span>Bag</span></button>
+      <button class="tool" data-open="levels" title="Clear types and their levels">BL_ICON_levels<span>Clears</span></button>
+      <button class="tool" data-open="help" title="How to play">BL_ICON_help<span>Help</span></button>
+      <button class="tool" data-open="settings" title="Settings">BL_ICON_gear<span>Settings</span></button>
+      <button class="tool" data-open="menu" title="Pause menu">BL_ICON_home<span>Menu</span></button>
+    </nav>
+  </header>
+  <div id="shake" class="stage">
+    <aside class="left" id="left"></aside>
+    <main class="centre" id="centre">
+      <div class="board-wrap" id="board-wrap">
+        <div class="board" id="board" role="grid" aria-label="Board"></div>
+        <div class="badge" id="pv-badge" hidden></div>
+        <div class="board-banner" id="board-banner" hidden></div>
+      </div>
+      <div class="intro" id="intro" hidden></div>
+      <div class="tray-row" id="tray-row">
+        <div class="tray" id="tray" aria-label="Your tray"></div>
+        <div class="tray-side">
+          <button class="btn reroll" id="btn-reroll">BL_ICON_reroll<span>Reroll</span><b id="rerolls">2</b></button>
+          <button class="btn turn" id="btn-turn" hidden>BL_ICON_rotate<span>Turn</span></button>
+        </div>
+        <div class="next-tray" id="next-tray" hidden></div>
+      </div>
+    </main>
+    <aside class="right" id="right"></aside>
+  </div>
+</section>
+
+<div id="modal-root"></div>
+<div id="tooltip" role="tooltip" hidden></div>
+<div id="toasts" aria-live="polite"></div>
+<div id="hint" hidden></div>
+<div id="rotate" aria-hidden="true"><div class="rot-card"><div class="rot-phone"></div><b>Turn your phone upright</b><span>Blocklike plays in portrait.</span></div></div>
+
+<script src="js/util.js"></script>
+<script src="js/data.js"></script>
+<script src="js/jokers.js"></script>
+<script src="js/bosses.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/ui-flow.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
