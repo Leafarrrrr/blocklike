@@ -321,7 +321,7 @@
     if (S.money < o.cost) return 'Need $' + (o.cost - S.money) + ' more';
     if (o.kind === 'joker' && S.jokers.length >= C.maxJokers) return 'Joker slots full';
     if (o.kind === 'joker' && !E.freeJokerCells(S).length) return 'No free tile';
-    if (o.kind === 'item' && S.items.length >= C.maxItems) return 'Item slots full';
+    if (o.kind === 'pack') return E.packBlocked(S, o);
     return '';
   }
   function buyBtn(group, k, o) {
@@ -330,53 +330,42 @@
   }
   function jokerCard(o, k) {
     const D = BL.JOKERS[o.id];
-    return `<div class="card r${D.rarity}${o.sold ? ' sold' : ''}" data-tip="sj:${k}">
-      <div class="art"><div class="tok">${BL.icon(D.icon)}</div></div>
+    return `<div class="card r${D.rarity}${o.sold ? ' sold' : ''}" data-tip="sj:${k}" style="--i:${k}">
+      <div class="art"><div class="tok" data-j="${o.id}">${UI.jokerPic(o.id)}</div></div>
       <div class="name">${esc(D.name)}</div><div class="meta">${BL.RARITY[D.rarity]} · ${UI.ruleWord[D.trigger]}</div>
       <p>${esc(D.desc)}</p>${buyBtn('jokers', k, o)}</div>`;
   }
-  function pieceCard(o, k) {
-    const p = o.piece;
-    return `<div class="card${o.sold ? ' sold' : ''}" data-tip="sp:${k}">
-      <div class="art">${UI.pieceEl(p, 0, false, 'card-p' + (E.pieceSize(p) === 1 || p.sp === 'liquid' ? ' one' : '')).outerHTML}</div>
-      <div class="name">${esc(UI.pieceName(p))}</div><div class="meta">${E.pieceSize(p)} cell${E.pieceSize(p) > 1 ? 's' : ''} · ${BL.COLORS[p.color].name} · adds to your bag</div>
-      <p>${esc(UI.pieceDesc(p) || 'A plain piece for your bag.')}</p>${buyBtn('pieces', k, o)}</div>`;
+  function packOffer(o, k) {
+    const info = E.packInfo(o), why = cantBuy(o);
+    return `<div class="pack-offer${o.sold ? ' sold' : ''}" data-k="${k}" data-tip="pk:${k}" style="--i:${k + 2}">
+      ${UI.packetHTML(o.type, o.size)}
+      <div class="po-info"><b>${esc(info.name)}</b><span>Choose ${info.pick} of ${info.show}</span></div>
+      <button class="btn primary buy" data-pack="${k}"${why || o.sold ? ' aria-disabled="true"' : ''}>${o.sold ? 'Opened' : 'Open $' + o.cost}</button><div class="cant">${o.sold ? '' : why}</div></div>`;
   }
-  function consCard(o, k) {
-    const S = UI.S;
-    let icon, name, meta, desc;
-    if (o.kind === 'plan') {
-      const D = o.clear === 'flush' ? BL.FLUSH : BL.CLEARS[o.clear], lv = S.levels[o.clear];
-      icon = 'plan'; name = 'Plan: ' + D.name; meta = 'Upgrade · level ' + lv + ' → ' + (lv + 1);
-      desc = D.name + ' gets +' + D.dc + ' Chips and +' + D.dm + ' Mult.';
-    } else if (o.kind === 'item') {
-      const D = BL.ITEMS[o.id]; icon = o.id; name = D.name; meta = 'Item · one use in a round'; desc = D.desc;
-    } else {
-      const F = BL.FINISHES[o.fin]; icon = 'sparkle'; name = BL.TOOLS[o.fin].name; meta = 'Tool · pick a piece in your bag';
-      desc = 'Give one piece the ' + F.name + ' finish: ' + F.desc;
-    }
-    return `<div class="card${o.sold ? ' sold' : ''}"><div class="art">${BL.icon(icon)}</div>
-      <div class="name">${esc(name)}</div><div class="meta">${esc(meta)}</div><p>${esc(desc)}</p>${buyBtn('cons', k, o)}</div>`;
-  }
+  let dealtShop = null, dealtJokers = null;
   UI.renderShop = function (el) {
     const S = UI.S, sh = S.shop;
     const pending = S.pendingJoker ? S.jokers.find(j => j.uid === S.pendingJoker) : null;
+    // Cards deal in once per shop visit (and the jokers again after a reroll), not on every re-render.
+    const dealAll = dealtShop !== sh, dealJ = dealAll || dealtJokers !== sh.jokers;
+    dealtShop = sh; dealtJokers = sh.jokers;
     el.innerHTML = `<div class="panel shop">
-      <div class="shop-head"><h2>Shop</h2><div class="money">$${S.money}</div><button class="btn go" id="btn-next"${pending ? ' disabled' : ''}>Next round ${BL.icon('play')}</button></div>
+      <div class="shop-head"><h2>Shop</h2><div class="money" id="shop-money">$${S.money}</div><button class="btn go" id="btn-next"${pending ? ' disabled' : ''}>Next round ${BL.icon('play')}</button></div>
       ${pending ? `<div class="shop-note">Place your <b>${esc(BL.JOKERS[pending.id].name)}</b>: ${UI.mobile ? 'tap' : 'click'} any tile on the board. Blocks can sit on top of it.</div>` : ''}
-      <div class="shop-sec"><h3>Jokers</h3><div class="cards">${sh.jokers.map(jokerCard).join('') || '<p class="empty-note">Nothing left to buy.</p>'}</div></div>
-      <div class="shop-sec"><h3>Pieces for your bag</h3><div class="cards">${sh.pieces.map(pieceCard).join('')}</div></div>
-      <div class="shop-sec"><h3>Upgrades and items</h3><div class="cards">${sh.cons.map(consCard).join('')}</div></div>
+      <div class="shop-sec"><h3>Jokers</h3><div class="cards${dealJ ? ' deal' : ''}">${sh.jokers.map(jokerCard).join('') || '<p class="empty-note">Nothing left to buy.</p>'}</div></div>
+      <div class="shop-sec"><h3>Packs <span class="sec-note">Open one, keep the best</span></h3><div class="packs${dealAll ? ' deal' : ''}">${(sh.packs || []).map(packOffer).join('')}</div></div>
       <div class="shop-actions">
-        <button class="btn" id="btn-shop-reroll"${S.money < sh.rerollCost ? ' aria-disabled="true"' : ''}>${BL.icon('reroll')} Reroll shop $${sh.rerollCost}</button>
+        <button class="btn" id="btn-shop-reroll"${S.money < sh.rerollCost ? ' aria-disabled="true"' : ''}>${BL.icon('reroll')} Reroll jokers $${sh.rerollCost}</button>
         <button class="btn" id="btn-remove"${S.money < sh.removeCost || S.bag.length <= C.minBag ? ' aria-disabled="true"' : ''}>${BL.icon('bag')} Remove a piece $${sh.removeCost}</button>
       </div>
     </div>`;
-    $$('[data-buy]', el).forEach(b => b.addEventListener('click', () => { const [g, k] = b.dataset.buy.split(':'); onBuy(g, +k); }));
+    $$('[data-buy]', el).forEach(b => b.addEventListener('click', () => { const [g, k] = b.dataset.buy.split(':'); onBuy(g, +k, b); }));
+    $$('[data-pack]', el).forEach(b => b.addEventListener('click', () => onPack(+b.dataset.pack)));
+    $$('.pack-offer .packet', el).forEach(p => p.addEventListener('click', () => onPack(+p.closest('.pack-offer').dataset.k)));
     $('#btn-shop-reroll').addEventListener('click', () => {
       if (S.pendingJoker) { UI.toast('Place your new joker first', 'warn'); return; }
       if (!E.rerollShop(S)) { UI.toast('Not enough cash', 'warn'); SFX.bad(); return; }
-      SFX.tray(); UI.renderAll(); UI.save();
+      SFX.tray(); SFX.whoosh(); UI.renderAll(); UI.save();
     });
     $('#btn-remove').addEventListener('click', () => {
       if (S.bag.length <= C.minBag) { UI.toast('Your bag needs at least ' + C.minBag + ' pieces', 'warn'); return; }
@@ -388,31 +377,36 @@
       } });
     });
     $('#btn-next').addEventListener('click', UI.nextRound);
+    if (S.pack && UI.resumePack) setTimeout(UI.resumePack, 0);
   };
-  function onBuy(group, k) {
+  function onPack(k) {
+    const S = UI.S, o = S.shop.packs[k];
+    if (!o || o.sold || UI.busy) return;
+    if (S.pendingJoker) { UI.toast('Place your new joker first', 'warn'); return; }
+    const why = cantBuy(o);
+    if (why) { UI.toast(why, 'warn'); SFX.bad(); const el = $(`.pack-offer[data-k="${k}"]`); if (el) FX.pop(el, 'nope', 320); return; }
+    UI.openPackAt(k);
+  }
+  function onBuy(group, k, btn) {
     const S = UI.S, o = S.shop[group][k];
     if (!o || o.sold) return;
     const why = cantBuy(o);
     if (S.pendingJoker) { UI.toast('Place your new joker first', 'warn'); return; }
-    if (why) { UI.toast(why, 'warn'); SFX.bad(); return; }
-    if (o.kind === 'tool') {
-      const F = BL.FINISHES[o.fin];
-      UI.openBag({ title: BL.TOOLS[o.fin].name + ' a piece', sub: 'Pick a piece. It gets the ' + F.name + ' finish: ' + F.desc, onPick: (pid) => afterBuy(E.buy(S, group, k, pid)) });
-      return;
-    }
-    afterBuy(E.buy(S, group, k));
+    if (why) { UI.toast(why, 'warn'); SFX.bad(); if (btn) FX.pop(btn.closest('.card'), 'nope', 320); return; }
+    const card = btn && btn.closest('.card');
+    const at = card ? FX.centre(card) : null;
+    const r = E.buy(S, group, k);
+    if (r.ok && at) FX.burst(at.x, at.y, UI.GOLD, 16, { speed: 320, size: 7 });
+    afterBuy(r);
   }
   function afterBuy(r) {
     if (!r.ok) { UI.toast(r.why, 'warn'); SFX.bad(); return; }
     SFX.buy(); FX.haptic(10);
     const o = r.offer;
     if (o.kind === 'joker') UI.hint('Place your ' + BL.JOKERS[o.id].name + ': ' + (UI.mobile ? 'tap' : 'click') + ' any tile on the board.');
-    else if (o.kind === 'plan') { const D = o.clear === 'flush' ? BL.FLUSH : BL.CLEARS[o.clear]; UI.toast(D.name + ' is now level ' + UI.S.levels[o.clear], 'gold'); }
-    else if (o.kind === 'piece') UI.toast(UI.pieceName(o.piece) + ' added to your bag', 'gold');
-    else if (o.kind === 'item') UI.toast(BL.ITEMS[o.id].name + ' ready for the next round', 'gold');
-    else if (o.kind === 'tool') UI.toast('Done: the piece is now ' + BL.FINISHES[o.fin].name, 'gold');
     UI.renderAll(); UI.save();
-    // On a phone the board is above the shop: bring it into view so the new joker can be placed.
+    FX.pop($('#money'), 'pop', 360); FX.pop($('#shop-money'), 'pop', 360);
+    // On a phone the board is below the shop: bring it into view so the new joker can be placed.
     if (o.kind === 'joker' && UI.mobile) $('#board-wrap').scrollIntoView({ behavior: FX.calm ? 'auto' : 'smooth', block: 'center' });
   }
   UI.sell = function (uid) {
@@ -471,7 +465,7 @@
     if (top.opts.onClose) top.opts.onClose();
     return true;
   };
-  UI.closeAllModals = function () { while (stack.length) { const t = stack.pop(); t.back.remove(); } };
+  UI.closeAllModals = function () { while (stack.length) { const t = stack.pop(); t.back.remove(); } if (UI.closePack) UI.closePack(); };
 
   UI.showCashout = function () {
     const S = UI.S;
@@ -548,7 +542,7 @@
     const pile = new Set(S.phase === 'round' ? S.draw : []);
     const sorted = S.bag.slice().sort((a, b) => E.pieceSize(a) - E.pieceSize(b) || a.shape.localeCompare(b.shape) || a.color - b.color);
     const sp = S.bag.filter(p => p.sp).length, fin = S.bag.filter(p => p.fin).length;
-    const sub = pick ? pick.sub : (S.phase === 'round' ? `Each tray draws 3 from here. ${S.draw.length} of ${S.bag.length} are still waiting in the pile (faded ones have been drawn).` : 'Each tray draws 3 pieces from your bag. Buy pieces in the shop, or remove weak ones.');
+    const sub = pick ? pick.sub : (S.phase === 'round' ? `Each tray draws 3 from here. ${S.draw.length} of ${S.bag.length} are still waiting in the pile (faded ones have been drawn).` : 'Each tray draws 3 pieces from your bag. Get new pieces from Block Packs in the shop, or remove weak ones.');
     const m = UI.openModal(`<h2>${esc(pick ? pick.title : 'Your bag')}</h2><p class="sub">${esc(sub)}</p>
       <div class="bag-sum"><span><b>${S.bag.length}</b> pieces</span><span><b>${sp}</b> special</span><span><b>${fin}</b> with a finish</span></div>
       <div class="bag-grid">${sorted.map(p => `<button class="bag-item${pick ? ' pickable' : ''}${!pick && S.phase === 'round' && !pile.has(p.pid) ? ' used' : ''}" data-pid="${p.pid}" data-tip="bagp:${p.pid}">${UI.pieceEl(p, 0, false, 'mini').outerHTML}<span class="bl">${esc(UI.pieceName(p))}</span></button>`).join('')}</div>`, { wide: true });
@@ -560,7 +554,7 @@
       const lv = S.levels[key];
       return `<tr data-tip="clear:${key}"><td>${esc(D.name)}</td><td class="lv">Lv ${lv}</td><td class="c">${D.chips + D.dc * (lv - 1)}</td><td class="m">×${D.mult + D.dm * (lv - 1)}</td><td>${esc(D.desc)}</td></tr>`;
     };
-    UI.openModal(`<h2>Clear types</h2><p class="sub">Every clear is one of these. Plans in the shop level them up. Each cleared block also adds ${C.blockChips} Chips.</p>
+    UI.openModal(`<h2>Clear types</h2><p class="sub">Every clear is one of these. Plan Packs in the shop level them up. Each cleared block also adds ${C.blockChips} Chips.</p>
       <table class="lv-table"><thead><tr><th>Clear</th><th>Level</th><th>Chips</th><th>Mult</th><th>How</th></tr></thead>
       <tbody>${BL.CLEAR_ORDER.map(k => row(k, BL.CLEARS[k])).join('')}${row('flush', Object.assign({}, BL.FLUSH, { name: 'One colour (bonus)' }))}</tbody></table>`, { wide: true });
   };
@@ -585,7 +579,7 @@
         <li><div><b>Jokers are tiles on the board.</b> Blocks go right on top of them, so they never take up space. Line jokers fire when a cleared line runs through their tile. They fire in reading order: left to right, top to bottom.</div></li>
         <li><div><b>Blocks stay between the 3 rounds of an ante.</b> Leave yourself room for the boss. Each new ante starts with a clean board.</div></li>
         <li><div><b>Bosses break one rule.</b> You can see each ante's boss before you start.</div></li>
-        <li><div><b>Spend cash in the shop between rounds.</b> Or save it: you get $1 interest for every $5 you hold (up to $5).</div></li>
+        <li><div><b>Spend cash in the shop between rounds.</b> Buy jokers, or open packs and keep the best card: new pieces, jokers, plans that level up your clears, or items. Or save it: you get $1 interest for every $5 you hold (up to $5).</div></li>
       </ol>
       ${controls}`);
   };
@@ -647,7 +641,7 @@
     const jHTML = js.map(id => { const D = BL.JOKERS[id], s = seenJ[id]; return `<div class="coll r${D.rarity}${s ? '' : ' unseen'}" ${s ? `data-tip="cj:${id}"` : ''}><div class="jt">${BL.icon(s ? D.icon : 'help')}</div><div><b>${s ? esc(D.name) : '???'}</b><span>${esc(D.desc)}</span></div></div>`; }).join('');
     const bHTML = BL.BOSS_IDS.map(id => { const D = BL.BOSSES[id], s = seenB[id]; return `<div class="coll${s ? '' : ' unseen'}"><div class="jt" style="--rc:var(--mult)">${BL.icon(s ? D.icon : 'help')}</div><div><b>${s ? esc(D.name) : '???'}</b><span>${esc(D.desc)}</span></div></div>`; }).join('');
     const nJ = js.filter(id => seenJ[id]).length, nB = BL.BOSS_IDS.filter(id => seenB[id]).length;
-    UI.openModal(`<h2>Collection</h2><p class="sub">Jokers you've seen in a shop and bosses you've met.</p>
+    UI.openModal(`<h2>Collection</h2><p class="sub">Jokers you've seen in a shop or pack, and bosses you've met.</p>
       <div class="coll-h">Jokers ${nJ}/${js.length}</div><div class="coll-grid">${jHTML}</div>
       <div class="coll-h">Bosses ${nB}/${BL.BOSS_IDS.length}</div><div class="coll-grid">${bHTML}</div>`, { wide: true });
   };

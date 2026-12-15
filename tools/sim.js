@@ -69,15 +69,27 @@ function shop(state) {
     S.jokers.forEach((o, i) => {
       if (o.sold || state.money < o.cost || state.jokers.length >= BL.CONST.maxJokers) return;
       const res = E.buy(state, 'jokers', i);
-      if (res.ok) {
-        const free = E.freeJokerCells(state);
-        const g = E.geo(state.boardId);
-        free.sort((a, b) => Math.abs(a % g.W - g.W / 2) + Math.abs(Math.floor(a / g.W) - g.H / 2) - (Math.abs(b % g.W - g.W / 2) + Math.abs(Math.floor(b / g.W) - g.H / 2)));
-        E.placeJoker(state, state.pendingJoker, free[0]);
-      }
+      if (res.ok) placeCentre(state);
     });
-    S.cons.forEach((o, i) => { if (!o.sold && o.kind === 'plan' && state.money - o.cost >= 6) E.buy(state, 'cons', i); });
   }
+  // Packs: keep cash for interest; plans are the bot's favourite, then jokers, then the rest.
+  const rank = { plan: 0, joker: 1, block: 2, workshop: 3 };
+  S.packs.map((o, i) => ({ o, i })).sort((a, b) => rank[a.o.type] - rank[b.o.type]).forEach(({ o, i }) => {
+    if (o.sold || state.money - o.cost < (o.type === 'plan' ? 5 : 8)) return;
+    if (!E.openPack(state, i).ok) return;
+    while (state.pack) {
+      const k = state.pack.offers.findIndex(x => !E.packTakeBlocked(state, x));
+      if (k < 0) { E.skipPack(state); break; }
+      E.takeFromPack(state, k);
+      while (state.pendingJoker) placeCentre(state);
+    }
+  });
+}
+function placeCentre(state) {
+  const free = E.freeJokerCells(state);
+  const g = E.geo(state.boardId);
+  free.sort((a, b) => Math.abs(a % g.W - g.W / 2) + Math.abs(Math.floor(a / g.W) - g.H / 2) - (Math.abs(b % g.W - g.W / 2) + Math.abs(Math.floor(b / g.W) - g.H / 2)));
+  E.placeJoker(state, state.pendingJoker, free[0]);
 }
 
 const results = [];

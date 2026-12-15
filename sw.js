@@ -1,9 +1,9 @@
 /* Blocklike offline cache. The game is fetched fresh when you're online and played from this cache when you're not. */
-const CACHE = 'blocklike-v2';
+const CACHE = 'blocklike-v3';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css', 'fonts/LilitaOne-Regular.ttf',
   'js/util.js', 'js/data.js', 'js/jokers.js', 'js/bosses.js', 'js/engine.js', 'js/icons.js',
-  'js/audio.js', 'js/fx.js', 'js/ui.js', 'js/ui-flow.js', 'js/main.js',
+  'js/audio.js', 'js/fx.js', 'js/ui.js', 'js/ui-flow.js', 'js/ui-packs.js', 'js/main.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 

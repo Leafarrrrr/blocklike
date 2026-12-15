@@ -147,5 +147,23 @@
     locked() { if (!ensure()) return; tone('square', 220, 200, 0.15, 0.07, null, { lp: 900 }); tone('square', 185, 170, 0.2, 0.07, ctx.currentTime + 0.14, { lp: 900 }); },
     contract() { if (!ensure()) return; const t = ctx.currentTime; [0, 7, 12].forEach((n, k) => tone('triangle', 784 * semi(n), null, 0.2, 0.1, t + k * 0.06)); },
     ui() { if (!ensure() || !limit('ui', 40)) return; tone('sine', 700, 760, 0.04, 0.06); },
+    // booster packs
+    rattle(k) { if (!ensure()) return; const f = hiss(0.05, 0.22, 'bandpass', 700 + (k || 0) * 350, null, 2.5); tone('square', 180 + (k || 0) * 40, null, 0.03, 0.04, null, { lp: 900 }); return f; },
+    tear() {
+      if (!ensure()) return;
+      const t = ctx.currentTime;
+      const f = hiss(0.32, 0.42, 'bandpass', 700, t, 1.4);
+      f.frequency.exponentialRampToValueAtTime(6000, t + 0.28);
+      tone('sine', 160, 50, 0.35, 0.5, t);
+      [0, 7, 12, 19].forEach((n, k) => tone('triangle', 659 * semi(n), null, 0.3, 0.07, t + 0.08 + k * 0.045));
+    },
+    flip(k) { if (!ensure()) return; const t = ctx.currentTime; hiss(0.05, 0.1, 'highpass', 3000, t); tone('triangle', vary(900 + (k || 0) * 110, 0.02), 1500 + (k || 0) * 110, 0.07, 0.07, t); },
+    whoosh() { if (!ensure() || !limit('whoosh', 60)) return; const f = hiss(0.22, 0.16, 'bandpass', 2400, null, 1.2); f.frequency.exponentialRampToValueAtTime(500, ctx.currentTime + 0.2); },
+    take() {
+      if (!ensure()) return;
+      const t = ctx.currentTime;
+      [0, 4, 7, 12].forEach((n, k) => tone('triangle', 784 * semi(n), null, 0.22, 0.09, t + k * 0.05));
+      tone('sine', 196, 98, 0.25, 0.3, t);
+    },
   };
 })(window.BL = window.BL || {});

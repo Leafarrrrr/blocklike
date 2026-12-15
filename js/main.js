@@ -31,7 +31,7 @@
   function loadRun() {
     try {
       const s = JSON.parse(localStorage.getItem(RKEY));
-      if (s && s.v === 1 && s.phase !== 'over' && BL.BOARDS[s.boardId]) return s;
+      if (s && s.v === 1 && s.phase !== 'over' && BL.BOARDS[s.boardId]) return E.upgradeSave(s);
     } catch (e) { /* ignore */ }
     return null;
   }
@@ -203,6 +203,7 @@
         return true;
       }
       if (S.phase === 'shop') {
+        if (S.pack) { UI.closePack && UI.closePack(true); E.skipPack(S); }
         S.shop.jokers.forEach((o, k) => {
           if (!o.sold && S.money >= o.cost && S.jokers.length < BL.CONST.maxJokers && !S.pendingJoker) {
             const r = E.buy(S, 'jokers', k);

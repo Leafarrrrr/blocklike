@@ -141,6 +141,21 @@
     lucky: { name: 'Charm', cost: 3 },
   };
 
+  // Booster packs: pay to open one, then choose from what's inside (or skip).
+  BL.PACKS = {
+    block: { name: 'Block Pack', icon: 'piece', blurb: 'Special and finished pieces for your bag.', weight: 30 },
+    joker: { name: 'Joker Pack', icon: 'crown', blurb: 'Jokers for your board.', weight: 20 },
+    plan: { name: 'Plan Pack', icon: 'levels', blurb: 'Level up your clear types.', weight: 25 },
+    workshop: { name: 'Workshop Pack', icon: 'gear', blurb: 'Items for your rounds and new finishes for your pieces.', weight: 25 },
+  };
+  BL.PACK_ORDER = ['block', 'joker', 'plan', 'workshop'];
+  // show = cards inside, pick = how many you keep. Joker packs hold fewer cards, like Balatro's.
+  BL.PACK_SIZES = {
+    normal: { name: '', show: 3, jshow: 2, pick: 1, cost: 4, weight: 70 },
+    jumbo: { name: 'Jumbo', show: 5, jshow: 4, pick: 1, cost: 6, weight: 20 },
+    mega: { name: 'Mega', show: 5, jshow: 4, pick: 2, cost: 8, weight: 10 },
+  };
+
   BL.CONTRACTS = {
     sweep: { desc: 'Make a Clean Sweep', reward: 5 },
     cross: { desc: 'Clear a Cross', reward: 3 },

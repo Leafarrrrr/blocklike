@@ -37,7 +37,7 @@
   });
 
   // ---------------------------------------------------------------- names and text
-  const SHAPE_NAMES = { p1: 'Single', i2: 'Domino', i3: 'Bar of 3', i4: 'Bar of 4', i5: 'Bar of 5', o2: 'Square', o3: 'Big square', r2: 'Slab', v3: 'Corner', l4: 'L', v5: 'Big corner', t4: 'T', s4: 'S' };
+  const SHAPE_NAMES = { p1: 'Single', i2: 'Domino', i3: 'Bar of 3', i4: 'Bar of 4', i5: 'Bar of 5', o2: 'Square', o3: 'Big Square', r2: 'Slab', v3: 'Corner', l4: 'L', v5: 'Big Corner', t4: 'T', s4: 'S' };
   UI.shapeName = (sh) => sh[0] === 'r' ? 'Slab' : (SHAPE_NAMES[sh.slice(0, 2)] || sh);
   UI.pieceName = function (p) {
     if (p.temp) return 'Pebble';
@@ -52,6 +52,9 @@
     return out.join(' ');
   };
   UI.jokerValue = (J) => { const D = BL.JOKERS[J.id]; return D.value ? D.value(J) : ''; };
+  // Joker artwork: an art style can set UI.jokerArt(id) to return its own picture; the default is the icon.
+  UI.jokerArt = null;
+  UI.jokerPic = (id) => (UI.jokerArt && UI.jokerArt(id)) || BL.icon(BL.JOKERS[id].icon);
   const ruleWord = { line: 'Line', near: 'Neighbours', always: 'Every clear', passive: 'Always on' };
   UI.ruleWord = ruleWord;
 
@@ -91,7 +94,7 @@
   };
   UI.tokenHTML = function (J, ord, sleep) {
     const D = BL.JOKERS[J.id];
-    return `<div class="token r${D.rarity}${sleep ? ' sleep' : ''}${moving && moving.uid === J.uid ? ' sel' : ''}" data-uid="${J.uid}" data-tip="joker:${J.uid}"><span class="ord">${ord}</span>${BL.icon(D.icon)}</div>`;
+    return `<div class="token r${D.rarity}${sleep ? ' sleep' : ''}${moving && moving.uid === J.uid ? ' sel' : ''}" data-uid="${J.uid}" data-j="${J.id}" data-tip="joker:${J.uid}"><span class="ord">${ord}</span>${UI.jokerPic(J.id)}</div>`;
   };
 
   // ---------------------------------------------------------------- layout
@@ -193,6 +196,8 @@
     $('#tray-row').hidden = S.phase !== 'round';
     if (S.phase === 'round' && S.round.locked) UI.showLockBanner(); else UI.hideBanner('lock');
     if (UI.mobile) UI.fitBoard();
+    // a tooltip whose element was just re-rendered away would otherwise hang around (touch has no pointerout)
+    const t = tip(); if (t && t._for && !t._for.isConnected) UI.hideTip();
   };
 
   UI.renderTop = function () {
@@ -326,7 +331,7 @@
       const sleep = S.phase === 'round' && J.cell != null && !E.jokerActive(S, J, rules);
       const v = UI.jokerValue(J);
       return `<div class="jrow r${D.rarity}${sleep ? ' sleep' : ''}${J.cell == null ? ' pending' : ''}" data-uid="${J.uid}" data-tip="joker:${J.uid}">
-        <div class="jt">${BL.icon(D.icon)}${ord ? `<i>${ord}</i>` : ''}</div>
+        <div class="jt">${UI.jokerPic(J.id)}${ord ? `<i>${ord}</i>` : ''}</div>
         <div><div class="jn">${D.name}</div>${sell ? '' : `<div class="jd">${D.desc}</div>`}${v ? `<div class="jv">${v}</div>` : ''}</div>
         ${sell ? `<button class="btn small sell" data-sell="${J.uid}">Sell $${E.sellValue(J)}</button>` : ''}
       </div>`;
@@ -622,7 +627,11 @@
     const i = boardCellFrom(ev);
     if (S.pendingJoker) {
       if (i == null) return;
-      if (E.placeJoker(S, S.pendingJoker, i)) { SFX.place(1); UI.hint(null); UI.renderAll(); UI.popToken(i); UI.save(); }
+      if (E.placeJoker(S, S.pendingJoker, i)) {
+        SFX.place(1); UI.renderAll(); UI.popToken(i); UI.save();
+        const next = S.pendingJoker && S.jokers.find(j => j.uid === S.pendingJoker);
+        UI.hint(next ? 'Now place your ' + BL.JOKERS[next.id].name + ': ' + (UI.mobile ? 'tap' : 'click') + ' any tile.' : null);
+      }
       else { UI.toast('That tile already has a joker', 'warn'); SFX.bad(); }
       return;
     }
@@ -755,7 +764,11 @@
       case 'cj': return jokerTip(a, null);
       case 'tray': { const e = S.tray[+a]; return e ? pieceTip(e.piece) : null; }
       case 'bagp': { const p = E.piece(S, +a); return p ? pieceTip(p) : null; }
-      case 'sp': { const o = S.shop && S.shop.pieces[+a]; return o ? pieceTip(o.piece) : null; }
+      case 'pk': {
+        const o = S.shop && S.shop.packs && S.shop.packs[+a]; if (!o) return null;
+        const info = E.packInfo(o), P = BL.PACKS[o.type];
+        return { c: 'var(--gold)', h: `<div class="tn">${esc(info.name)}</div><div class="tm">Choose ${info.pick} of ${info.show} · $${o.cost}</div><p>${P.blurb}</p>` };
+      }
       case 'item': { const it = S.items[+a]; if (!it) return null; const D = BL.ITEMS[it.id]; return { h: `<div class="tn">${D.name}</div><div class="tm">One use · click to use</div><p>${D.desc}</p>` }; }
       case 'boss': { const D = BL.BOSSES[a]; return D ? { c: 'var(--mult)', h: `<div class="tn">${D.name}</div><div class="tm">${D.final ? 'Final boss' : 'Boss rule'}</div><p>${D.desc}</p>` } : null; }
       case 'contract': {

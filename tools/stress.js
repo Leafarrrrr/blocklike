@@ -91,6 +91,38 @@ for (let k = 0; k < ROUNDS; k++) {
       if (pv.total && gained === 0) throw new Error('preview said ' + pv.total + ' but nothing cleared');
       invariants(st, 'place');
     }
+    // the shop: open every pack, take random cards, place the jokers, then move on
+    st.phase = 'shop'; st.money = 60; st.round = st.round || null;
+    if (k % 3 === 0) st.jokers = st.jokers.slice(0, 2);
+    E.genShop(st);
+    for (let pi = 0; pi < st.shop.packs.length; pi++) {
+      const o = st.shop.packs[pi];
+      const r = E.openPack(st, pi);
+      if (!r.ok) { if (!E.packBlocked(st, o) && st.money >= o.cost && !st.pendingJoker) throw new Error('openPack refused: ' + r.why); continue; }
+      evCount['pack:' + o.type] = (evCount['pack:' + o.type] || 0) + 1;
+      if (st.pack.offers.length < 1) throw new Error('empty pack ' + o.type);
+      let guard2 = 0;
+      while (st.pack && guard2++ < 10) {
+        const k = st.pack.offers.findIndex(x => !E.packTakeBlocked(st, x));
+        if (k < 0 || Math.random() < 0.15) { E.skipPack(st); break; }
+        const before = { bag: st.bag.length, jok: st.jokers.length, items: st.items.length };
+        const t = E.takeFromPack(st, k);
+        if (!t.ok) throw new Error('take failed: ' + t.why);
+        if (t.offer.kind === 'piece' && st.bag.length !== before.bag + 1) throw new Error('piece not added');
+        if (t.offer.kind === 'joker' && (st.jokers.length !== before.jok + 1 || !st.pendingJoker)) throw new Error('joker not pending');
+        if (st.items.length > BL.CONST.maxItems) throw new Error('too many items');
+      }
+      while (st.pendingJoker) {
+        const free = E.freeJokerCells(st);
+        if (!E.placeJoker(st, st.pendingJoker, BL.pick(st, free))) throw new Error('could not place pending joker');
+      }
+      invariants(st, 'pack ' + o.type);
+    }
+    if (st.jokers.length > BL.CONST.maxJokers) throw new Error('too many jokers: ' + st.jokers.length);
+    E.rerollShop(st);
+    E.nextRound(st);
+    if (st.jokers.some(J => J.cell == null)) throw new Error('unplaced joker after nextRound');
+    invariants(st, 'next');
   } catch (err) {
     errors++;
     console.log('ERR round', k, boardId, bossId, st.jokers.map(j => j.id).join(','), '\n ', err.stack.split('\n').slice(0, 3).join('\n  '));

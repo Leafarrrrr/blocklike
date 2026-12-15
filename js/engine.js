@@ -119,7 +119,7 @@
       ante: 1, ri: 0, phase: 'intro', money: C.startMoney,
       blocks: null, jokers: [], nextUid: 1, bag: [], nextPid: 1,
       draw: [], tray: [], nextTray: [], round: null, bosses: [], levels: {}, items: [],
-      shop: null, pendingJoker: null, cash: null, introContract: null,
+      shop: null, pack: null, pendingJoker: null, cash: null, introContract: null,
       stats: { lines: 0, clears: 0, best: 0, bestType: null, sweeps: 0, placed: 0, earned: 0, rounds: 0 },
       seen: { jokers: {}, bosses: {} }, endless: false, over: null,
     };
@@ -949,45 +949,140 @@
       cost: (fin === 'glass' || fin === 'lucky' || fin === 'gold') ? 4 : 3, sold: false,
     };
   }
-  function offerCons(state, exclude) {
-    for (let tries = 0; tries < 6; tries++) {
-      const kind = BL.weighted(state, [['plan', 45], ['item', 35], ['tool', 20]]);
-      let o;
-      if (kind === 'plan') {
-        const clear = BL.weighted(state, [['line', 13], ['double', 13], ['cross', 13], ['triple', 12], ['mega', 10], ['hashtag', 8], ['sweep', 7], ['flush', 12]]);
-        o = { kind: 'plan', clear, cost: 3, sold: false };
-      } else if (kind === 'item') {
-        const id = BL.pick(state, BL.ITEM_ORDER);
-        o = { kind: 'item', id, cost: BL.ITEMS[id].cost, sold: false };
-      } else {
-        const fin = BL.pick(state, BL.FINISH_ORDER);
-        o = { kind: 'tool', fin, cost: BL.TOOLS[fin].cost, sold: false };
-      }
-      const key = o.kind + ':' + (o.clear || o.id || o.fin);
-      if (!exclude.includes(key)) { exclude.push(key); return o; }
+  const PLAN_WEIGHTS = [['line', 13], ['double', 13], ['cross', 13], ['triple', 12], ['mega', 10], ['hashtag', 8], ['sweep', 7], ['flush', 12]];
+
+  // ---------------------------------------------------------------- shop: 2 jokers to buy + 2 booster packs
+  function offerPack(state, exclude) {
+    let type = null;
+    for (let t = 0; t < 10; t++) {
+      type = BL.weighted(state, BL.PACK_ORDER.map(id => [id, BL.PACKS[id].weight]));
+      if (!exclude.includes(type)) break;
     }
-    return { kind: 'item', id: 'pebble', cost: BL.ITEMS.pebble.cost, sold: false };
+    exclude.push(type);
+    const size = BL.weighted(state, Object.keys(BL.PACK_SIZES).map(k => [k, BL.PACK_SIZES[k].weight]));
+    return { kind: 'pack', type, size, cost: BL.PACK_SIZES[size].cost, sold: false };
   }
-  function fillShop(state) {
-    const S = state.shop;
+  function fillJokers(state) {
     const j1 = offerJoker(state, []);
     const j2 = offerJoker(state, j1 ? [j1.id] : []);
-    S.jokers = [j1, j2].filter(Boolean);
-    S.pieces = [offerPiece(state), offerPiece(state)];
-    const ex = [];
-    S.cons = [offerCons(state, ex), offerCons(state, ex)];
+    state.shop.jokers = [j1, j2].filter(Boolean);
   }
   E.genShop = function (state) {
-    state.shop = { jokers: [], pieces: [], cons: [], rerollCost: C.shopRerollBase, removeCost: C.removeCost };
-    fillShop(state);
+    state.shop = { jokers: [], packs: [], rerollCost: C.shopRerollBase, removeCost: C.removeCost };
+    fillJokers(state);
+    const ex = [];
+    state.shop.packs = [offerPack(state, ex), offerPack(state, ex)];
+    state.pack = null;
   };
+  // Rerolling swaps the jokers; the packs stay until the next shop.
   E.rerollShop = function (state) {
     const S = state.shop;
-    if (!S || state.money < S.rerollCost) return false;
+    if (!S || state.money < S.rerollCost || state.pack) return false;
     state.money -= S.rerollCost; S.rerollCost++;
-    fillShop(state);
+    fillJokers(state);
     return true;
   };
+  // Older saves had piece and upgrade rows instead of packs.
+  E.upgradeSave = function (state) {
+    if (state.shop && !state.shop.packs) {
+      const ex = [];
+      state.shop.packs = [offerPack(state, ex), offerPack(state, ex)];
+      delete state.shop.pieces; delete state.shop.cons;
+    }
+    if (state.pack === undefined) state.pack = null;
+    return state;
+  };
+
+  // ---------------------------------------------------------------- booster packs
+  function packContents(state, type, n) {
+    const out = [], keys = new Set();
+    const add = (o, key) => { if (o && !keys.has(key)) { keys.add(key); out.push(o); return true; } return false; };
+    // Workshop packs always mix items with finishes (about 2 in 5 are finishes).
+    const plain = state.bag.filter(p => !p.temp);
+    const tools = type === 'workshop' && plain.length ? Math.max(1, Math.round(n * 0.4)) : 0;
+    let made = 0;
+    for (let tries = 0; out.length < n && tries < n * 12; tries++) {
+      if (type === 'block') {
+        const o = offerPiece(state), p = o.piece;
+        add({ kind: 'piece', piece: p }, p.shape + ':' + (p.sp || '') + ':' + (p.fin || '') + ':' + p.color);
+      } else if (type === 'joker') {
+        const o = offerJoker(state, out.map(x => x.id));
+        if (!o) break;
+        add({ kind: 'joker', id: o.id }, o.id);
+      } else if (type === 'plan') {
+        const clear = BL.weighted(state, PLAN_WEIGHTS);
+        add({ kind: 'plan', clear }, clear);
+      } else if (made < tools) {
+        const p = BL.pick(state, plain);
+        const fin = BL.pick(state, BL.FINISH_ORDER.filter(f => f !== p.fin));
+        if (add({ kind: 'tool', fin, pid: p.pid, piece: Object.assign({}, p, { fin }) }, 'tool:' + p.pid)) made++;
+      } else {
+        const id = BL.pick(state, BL.ITEM_ORDER);
+        add({ kind: 'item', id }, 'item:' + id);
+      }
+    }
+    return type === 'workshop' ? BL.shuffle(state, out) : out;
+  }
+  E.packInfo = function (offer) {
+    const P = BL.PACKS[offer.type], Z = BL.PACK_SIZES[offer.size];
+    return { name: (Z.name ? Z.name + ' ' : '') + P.name, show: offer.type === 'joker' ? Z.jshow : Z.show, pick: Z.pick, cost: Z.cost };
+  };
+  E.packBlocked = function (state, offer) {
+    if (offer.type === 'joker' && state.jokers.length >= C.maxJokers) return 'Joker slots full';
+    if (offer.type === 'joker' && !E.freeJokerCells(state).length) return 'No free tile';
+    return '';
+  };
+  E.openPack = function (state, idx) {
+    const S = state.shop; if (!S || state.phase !== 'shop') return { ok: false, why: 'The shop is closed' };
+    const offer = S.packs && S.packs[idx];
+    if (!offer || offer.sold) return { ok: false, why: 'Sold out' };
+    if (state.pack) return { ok: false, why: 'Finish the open pack first' };
+    if (state.pendingJoker) return { ok: false, why: 'Place your new joker first' };
+    if (state.money < offer.cost) return { ok: false, why: 'Not enough cash' };
+    const blocked = E.packBlocked(state, offer); if (blocked) return { ok: false, why: blocked };
+    const info = E.packInfo(offer);
+    state.money -= offer.cost;
+    offer.sold = true;
+    state.pack = { type: offer.type, size: offer.size, name: info.name, pick: info.pick, left: info.pick, offers: packContents(state, offer.type, info.show) };
+    for (const o of state.pack.offers) o.taken = false;
+    return { ok: true, pack: state.pack };
+  };
+  E.packTakeBlocked = function (state, o) {
+    if (o.taken) return 'Already taken';
+    if (o.kind === 'joker' && state.jokers.length >= C.maxJokers) return 'Joker slots full';
+    if (o.kind === 'joker' && !E.freeJokerCells(state).length) return 'No free tile';
+    if (o.kind === 'item' && state.items.length >= C.maxItems) return 'Item slots full';
+    if (o.kind === 'tool' && !E.piece(state, o.pid)) return 'That piece is gone';
+    return '';
+  };
+  E.takeFromPack = function (state, i) {
+    const pk = state.pack; if (!pk) return { ok: false, why: 'No pack open' };
+    const o = pk.offers[i]; if (!o) return { ok: false, why: 'Pick a card' };
+    const why = E.packTakeBlocked(state, o); if (why) return { ok: false, why };
+    switch (o.kind) {
+      case 'piece': state.bag.push(Object.assign({}, o.piece, { pid: state.nextPid++ })); break;
+      case 'joker': {
+        const J = { uid: state.nextUid++, id: o.id, cell: null, data: BL.clone(BL.JOKERS[o.id].data || {}) };
+        state.jokers.push(J);
+        if (!state.pendingJoker) state.pendingJoker = J.uid;
+        break;
+      }
+      case 'plan': state.levels[o.clear]++; break;
+      case 'item': state.items.push({ id: o.id }); break;
+      case 'tool': E.piece(state, o.pid).fin = o.fin; break;
+    }
+    o.taken = true;
+    pk.left--;
+    const done = pk.left <= 0 || pk.offers.every(x => x.taken || E.packTakeBlocked(state, x));
+    if (done) state.pack = null;
+    return { ok: true, offer: o, done };
+  };
+  E.skipPack = function (state) { state.pack = null; };
+  // Jokers waiting for a tile take turns: placing one makes the next one current.
+  function nextPending(state) {
+    const J = state.jokers.find(j => j.cell == null);
+    state.pendingJoker = J ? J.uid : null;
+  }
   // Jokers are floor tiles: blocks can sit on top of them, but only one joker per tile.
   E.freeJokerCells = function (state) {
     const g = E.geo(state.boardId), out = [];
@@ -1002,6 +1097,7 @@
     const S = state.shop; if (!S || state.phase !== 'shop') return { ok: false, why: 'The shop is closed' };
     const offer = S[group] && S[group][idx];
     if (!offer || offer.sold) return { ok: false, why: 'Sold out' };
+    if (state.pack) return { ok: false, why: 'Finish the open pack first' };
     if (state.pendingJoker) return { ok: false, why: 'Place your new joker first' };
     if (state.money < offer.cost) return { ok: false, why: 'Not enough cash' };
     switch (offer.kind) {
@@ -1034,7 +1130,7 @@
     const J = state.jokers.find(j => j.uid === uid);
     if (!J || !E.canHoldJoker(state, cell)) return false;
     J.cell = cell;
-    if (state.pendingJoker === uid) state.pendingJoker = null;
+    if (state.pendingJoker === uid) nextPending(state);
     return true;
   };
   E.sellValue = (J) => Math.max(1, Math.floor(BL.JOKERS[J.id].cost / 2));
@@ -1044,7 +1140,7 @@
     const J = state.jokers[k], v = E.sellValue(J);
     state.money += v;
     state.jokers.splice(k, 1);
-    if (state.pendingJoker === uid) state.pendingJoker = null;
+    if (state.pendingJoker === uid) nextPending(state);
     return v;
   };
   E.removePiece = function (state, pid) {
@@ -1060,10 +1156,15 @@
     return { ok: true };
   };
   E.nextRound = function (state) {
-    if (state.pendingJoker) {
+    state.pack = null;
+    // Any joker still waiting for a tile goes on the first free one.
+    for (const J of state.jokers) {
+      if (J.cell != null) continue;
       const free = E.freeJokerCells(state);
-      if (free.length) E.placeJoker(state, state.pendingJoker, free[0]);
+      if (free.length) J.cell = free[0];
     }
+    state.jokers = state.jokers.filter(J => J.cell != null);
+    state.pendingJoker = null;
     state.shop = null;
     state.ri++;
     if (state.ri >= 3) { state.ri = 0; state.ante++; }
