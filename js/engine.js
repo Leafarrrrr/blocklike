@@ -101,7 +101,6 @@
     if (state.phase === 'round' && state.round && state.round.boss) Object.assign(r, BL.BOSSES[state.round.boss].rules);
     return r;
   };
-  function jokerCells(state) { const s = new Set(); for (const J of state.jokers) if (J.cell != null) s.add(J.cell); return s; }
   E.jokerAt = (state, i) => state.jokers.find(J => J.cell === i) || null;
   function jokerActive(g, rules, J) {
     if (J.cell == null) return false;
@@ -217,18 +216,18 @@
   }
 
   // ---------------------------------------------------------------- placement
-  function cellOK(state, g, rules, jc, i, allowBlock) {
+  function cellOK(state, g, rules, i, allowBlock) {
     if (!isActive(g, rules, i)) return false;
-    if (g.solid[i] || jc.has(i)) return false;
+    if (g.solid[i]) return false;
     if (state.blocks[i] && !allowBlock) return false;
     return true;
   }
-  function check(state, g, rules, jc, e, r, c) {
+  function check(state, g, rules, e, r, c) {
     const p = e.piece;
     if (p.sp === 'liquid') {
       if (r < 0 || r >= g.H || c < 0 || c >= g.W) return { ok: false, cells: [] };
       const i0 = r * g.W + c;
-      if (!cellOK(state, g, rules, jc, i0, false)) return { ok: false, cells: [i0] };
+      if (!cellOK(state, g, rules, i0, false)) return { ok: false, cells: [i0] };
       const out = [i0], seen = new Set([i0]);
       for (let q = 0; q < out.length && out.length < 4; q++) {
         const [qr, qc] = rc(g, out[q]);
@@ -238,7 +237,7 @@
           const j = rr * g.W + cc;
           if (seen.has(j)) continue; seen.add(j);
           if (g.room[j] !== g.room[i0]) continue;
-          if (cellOK(state, g, rules, jc, j, false)) { out.push(j); if (out.length >= 4) break; }
+          if (cellOK(state, g, rules, j, false)) { out.push(j); if (out.length >= 4) break; }
         }
       }
       return { ok: true, cells: out, mirror: null };
@@ -252,7 +251,7 @@
       if (rr < 0 || rr >= g.H || cc < 0 || cc >= g.W) { ok = false; continue; }
       const i = rr * g.W + cc;
       cells.push(i);
-      if (!cellOK(state, g, rules, jc, i, ghost)) { ok = false; continue; }
+      if (!cellOK(state, g, rules, i, ghost)) { ok = false; continue; }
       if (!state.blocks[i]) empty++;
     }
     if (!ok) return { ok: false, cells };
@@ -261,32 +260,32 @@
     let mirror = null;
     if (p.sp === 'mirror') {
       const m = cells.map(i => Math.floor(i / g.W) * g.W + (g.W - 1 - (i % g.W)));
-      if (m.every(i => !cells.includes(i) && cellOK(state, g, rules, jc, i, false))) mirror = m;
+      if (m.every(i => !cells.includes(i) && cellOK(state, g, rules, i, false))) mirror = m;
     }
     return { ok: true, cells: fill, mirror, outline: cells };
   }
   E.canPlace = function (state, slot, r, c, rules) {
     const e = state.tray[slot]; if (!e) return { ok: false, cells: [] };
     const g = E.geo(state.boardId);
-    return check(state, g, rules || E.rules(state), jokerCells(state), e, r, c);
+    return check(state, g, rules || E.rules(state), e, r, c);
   };
   E.anyFits = function (state, rules) {
     rules = rules || E.rules(state);
-    const g = E.geo(state.boardId), jc = jokerCells(state);
+    const g = E.geo(state.boardId);
     for (const e of state.tray) {
       if (!e) continue;
       const rots = rules.rotate && e.piece.sp !== 'liquid' ? [0, 1, 2, 3] : [e.rot || 0];
       for (const rot of rots) {
         const t = { piece: e.piece, rot, flip: e.flip };
-        for (let r = 0; r < g.H; r++) for (let c = 0; c < g.W; c++) if (check(state, g, rules, jc, t, r, c).ok) return true;
+        for (let r = 0; r < g.H; r++) for (let c = 0; c < g.W; c++) if (check(state, g, rules, t, r, c).ok) return true;
       }
     }
     return false;
   };
   E.fitsAnywhere = function (state, e, rules) {
     rules = rules || E.rules(state);
-    const g = E.geo(state.boardId), jc = jokerCells(state);
-    for (let r = 0; r < g.H; r++) for (let c = 0; c < g.W; c++) if (check(state, g, rules, jc, e, r, c).ok) return true;
+    const g = E.geo(state.boardId);
+    for (let r = 0; r < g.H; r++) for (let c = 0; c < g.W; c++) if (check(state, g, rules, e, r, c).ok) return true;
     return false;
   };
 
@@ -307,7 +306,7 @@
     const R = state.round;
     const rules = E.rules(state), g = E.geo(state.boardId);
     const e = state.tray[slot]; if (!e) return null;
-    const chk = check(state, g, rules, jokerCells(state), e, r, c);
+    const chk = check(state, g, rules, e, r, c);
     if (!chk.ok) return null;
     const events = [];
     if (!opts.preview) R.undo = E.snapshot(state);
@@ -357,21 +356,21 @@
     const clone = JSON.parse(JSON.stringify(state));
     state.round.undo = u;
     const ev = E.place(clone, slot, r, c, { preview: true }) || [];
-    let total = 0, money = 0, type = null, lineCells = new Set(), clears = 0;
+    let total = 0, money = 0, type = null, lineCells = new Set(), clears = 0, flush = 0;
     for (const x of ev) {
       if (x.t !== 'clear') continue;
-      clears++; total += x.total; money += x.money;
+      clears++; total += x.total; money += x.money; flush += x.flush || 0;
       if (!type) { type = x.type; for (const L of x.lines) for (const i of L.cells) lineCells.add(i); }
     }
-    return { ok: true, cells: chk.cells, mirror: chk.mirror, total, money, type, lineCells: [...lineCells], clears, reach: state.round.score + total >= state.round.target };
+    return { ok: true, cells: chk.cells, mirror: chk.mirror, total, money, type, lineCells: [...lineCells], clears, flush, reach: state.round.score + total >= state.round.target };
   };
 
   // ---------------------------------------------------------------- clearing and scoring
-  function lineFull(state, g, L, jc, rules) {
+  function lineFull(state, g, L, rules) {
     let empty = 0, clearable = 0;
     const allow = rules.near ? 1 : 0;
     for (const i of L.cells) {
-      if (g.solid[i] || jc.has(i)) continue;
+      if (g.solid[i]) continue;
       const b = state.blocks[i];
       if (!b) { if (++empty > allow) return false; continue; }
       if (b.s !== 'anchor') clearable++;
@@ -384,8 +383,7 @@
     let chain = 0, any = false;
     for (;;) {
       const rules = E.rules(state);
-      const jc = jokerCells(state);
-      const full = buildLines(g, rules).filter(L => lineFull(state, g, L, jc, rules));
+      const full = buildLines(g, rules).filter(L => lineFull(state, g, L, rules));
       if (!full.length) break;
       any = true;
       if (o.fromPlace && chain === 0) { R.combo++; R.dry = 0; }
@@ -406,7 +404,7 @@
       }
       const blocks = [...cellSet].sort((a, b) => a - b).map(i => ({ i, b: state.blocks[i] }));
       const blocksLeft = countBlocks(state) - blocks.length;
-      const sc = score(state, g, rules, jc, { lines: full, blocks, placed: (o.fromPlace && chain === 0) ? o.placed : null, chain, blocksLeft, preview: o.preview });
+      const sc = score(state, g, rules, { lines: full, blocks, placed: (o.fromPlace && chain === 0) ? o.placed : null, chain, blocksLeft, preview: o.preview });
       for (const i of cellSet) state.blocks[i] = null;
       R.score += sc.total;
       state.money += sc.money;
@@ -447,7 +445,7 @@
     return col !== null && col >= 0 && n >= C.flushMinBlocks;
   }
 
-  function score(state, g, rules, jc, info) {
+  function score(state, g, rules, info) {
     const R = state.round, steps = [];
     let chips = 0, mult = 0, money = 0;
     const lines = info.lines;
@@ -612,8 +610,8 @@
     if (ids.includes('undo') && R.undo) return true;
     if ((ids.includes('chisel') || ids.includes('dynamite')) && state.blocks.some(b => b)) return true;
     if (ids.includes('pebble')) {
-      const g = E.geo(state.boardId), rules = E.rules(state), jc = jokerCells(state);
-      for (let i = 0; i < g.N; i++) if (cellOK(state, g, rules, jc, i, false)) return true;
+      const g = E.geo(state.boardId), rules = E.rules(state);
+      for (let i = 0; i < g.N; i++) if (cellOK(state, g, rules, i, false)) return true;
     }
     if (ids.includes('flip')) {
       for (const e of state.tray) if (e && E.fitsAnywhere(state, { piece: e.piece, rot: e.rot, flip: !e.flip })) return true;
@@ -631,7 +629,7 @@
   E.lockCheck = (state) => { const ev = []; lockCheck(state, ev); return ev; };
 
   // ---------------------------------------------------------------- board movement
-  function isWall(state, g, rules, jc, i) { return !isActive(g, rules, i) || g.solid[i] || jc.has(i); }
+  function isWall(g, rules, i) { return !isActive(g, rules, i) || !!g.solid[i]; }
   function lanes(g, dir) {
     const out = [];
     if (dir === 'down' || dir === 'up') {
@@ -642,12 +640,12 @@
     return out;
   }
   function gravity(state, g, rules, dir) {
-    const jc = jokerCells(state); let moved = false;
+    let moved = false;
     for (const lane of lanes(g, dir)) {
       let target = -1;
       for (let k = 0; k < lane.length; k++) {
         const i = lane[k];
-        if (isWall(state, g, rules, jc, i)) { target = -1; continue; }
+        if (isWall(g, rules, i)) { target = -1; continue; }
         const b = state.blocks[i];
         if (!b) { if (target === -1) target = k; continue; }
         if (b.s === 'anchor') { target = -1; continue; }
@@ -657,12 +655,12 @@
     return moved;
   }
   function quake(state, g, rules) {
-    const jc = jokerCells(state); let moved = false;
+    let moved = false;
     for (const lane of lanes(g, 'down')) {
       for (let k = 0; k < lane.length; k++) {
         const i = lane[k], b = state.blocks[i];
-        if (!b || b.s === 'anchor' || isWall(state, g, rules, jc, i)) continue;
-        if (k === 0 || isWall(state, g, rules, jc, lane[k - 1])) {
+        if (!b || b.s === 'anchor' || isWall(g, rules, i)) continue;
+        if (k === 0 || isWall(g, rules, lane[k - 1])) {
           if (k === 0) { state.blocks[i] = null; moved = true; }
           continue;
         }
@@ -673,7 +671,7 @@
     return moved;
   }
   function slideToCentre(state, g, rules) {
-    const jc = jokerCells(state); let moved = false;
+    let moved = false;
     const items = [];
     state.blocks.forEach((b, i) => {
       if (!b || b.s === 'anchor') return;
@@ -686,7 +684,7 @@
     const free = (rr, cc, room) => {
       if (rr < 0 || rr >= g.H || cc < 0 || cc >= g.W) return -1;
       const j = rr * g.W + cc;
-      if (g.room[j] !== room || isWall(state, g, rules, jc, j) || state.blocks[j]) return -1;
+      if (g.room[j] !== room || isWall(g, rules, j) || state.blocks[j]) return -1;
       return j;
     };
     for (const it of items) {
@@ -732,7 +730,7 @@
     }
   }
   function trayEnd(state, events) {
-    const g = E.geo(state.boardId), rules = E.rules(state), jc = jokerCells(state);
+    const g = E.geo(state.boardId), rules = E.rules(state);
     const grew = [];
     state.blocks.forEach((b, i) => {
       if (!b || b.s !== 'seed') return;
@@ -742,7 +740,7 @@
         const rr = r + dr, cc = c + dc;
         if (rr < 0 || rr >= g.H || cc < 0 || cc >= g.W) continue;
         const j = rr * g.W + cc;
-        if (g.room[j] === g.room[i] && cellOK(state, g, rules, jc, j, false) && !grew.includes(j)) opts.push(j);
+        if (g.room[j] === g.room[i] && cellOK(state, g, rules, j, false) && !grew.includes(j)) opts.push(j);
       }
       if (!opts.length) return;
       const j = BL.pick(state, opts);
@@ -752,7 +750,7 @@
     if (grew.length) { events.push({ t: 'grow', cells: grew, board: snap(state) }); resolve(state, events, {}); }
     if (rules.vines && state.phase === 'round') {
       const free = [];
-      for (let i = 0; i < g.N; i++) if (cellOK(state, g, rules, jc, i, false)) free.push(i);
+      for (let i = 0; i < g.N; i++) if (cellOK(state, g, rules, i, false)) free.push(i);
       BL.shuffle(state, free);
       const cells = free.slice(0, rules.vines);
       for (const i of cells) state.blocks[i] = { c: -1, f: null, s: 'vine', p: 0 };
@@ -763,7 +761,7 @@
     const g = E.geo(state.boardId), rules = E.rules(state);
     const placed = E.placedJokers(state);
     const free = [];
-    for (let i = 0; i < g.N; i++) if (g.room[i] >= 0 && !g.solid[i] && !state.blocks[i] && isActive(g, rules, i)) free.push(i);
+    for (let i = 0; i < g.N; i++) if (g.room[i] >= 0 && !g.solid[i] && isActive(g, rules, i) && !placed.some(J => J.cell === i)) free.push(i);
     for (const J of placed) free.push(J.cell);
     BL.shuffle(state, free);
     const used = new Set();
@@ -990,14 +988,15 @@
     fillShop(state);
     return true;
   };
+  // Jokers are floor tiles: blocks can sit on top of them, but only one joker per tile.
   E.freeJokerCells = function (state) {
     const g = E.geo(state.boardId), out = [];
-    for (let i = 0; i < g.N; i++) if (E.cellEmptyForJoker(state, i)) out.push(i);
+    for (let i = 0; i < g.N; i++) if (E.canHoldJoker(state, i)) out.push(i);
     return out;
   };
-  E.cellEmptyForJoker = function (state, i) {
+  E.canHoldJoker = function (state, i) {
     const g = E.geo(state.boardId);
-    return i >= 0 && i < g.N && g.room[i] >= 0 && !g.solid[i] && !state.blocks[i] && !state.jokers.some(J => J.cell === i);
+    return i >= 0 && i < g.N && g.room[i] >= 0 && !g.solid[i] && !state.jokers.some(J => J.cell === i);
   };
   E.buy = function (state, group, idx, arg) {
     const S = state.shop; if (!S || state.phase !== 'shop') return { ok: false, why: 'The shop is closed' };
@@ -1008,7 +1007,7 @@
     switch (offer.kind) {
       case 'joker': {
         if (state.jokers.length >= C.maxJokers) return { ok: false, why: 'All 5 joker slots are full. Sell one first.' };
-        if (!E.freeJokerCells(state).length) return { ok: false, why: 'No empty cell on the board for it' };
+        if (!E.freeJokerCells(state).length) return { ok: false, why: 'No free tile on the board for it' };
         const J = { uid: state.nextUid++, id: offer.id, cell: null, data: BL.clone(BL.JOKERS[offer.id].data || {}) };
         state.jokers.push(J);
         state.pendingJoker = J.uid;
@@ -1033,7 +1032,7 @@
   };
   E.placeJoker = function (state, uid, cell) {
     const J = state.jokers.find(j => j.uid === uid);
-    if (!J || !E.cellEmptyForJoker(state, cell)) return false;
+    if (!J || !E.canHoldJoker(state, cell)) return false;
     J.cell = cell;
     if (state.pendingJoker === uid) state.pendingJoker = null;
     return true;

@@ -23,19 +23,10 @@
   UI.cellEls = () => cellEls;
   UI.cellPx = () => cellPx;
 
-  // OKLCH -> hex for canvas particles
-  function oklchHex(L, Cc, hDeg) {
-    const a = Cc * Math.cos(hDeg * Math.PI / 180), b = Cc * Math.sin(hDeg * Math.PI / 180);
-    const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3);
-    const m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3);
-    const s = Math.pow(L - 0.0894841775 * a - 1.2914855480 * b, 3);
-    const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s];
-    const f = x => { x = Math.max(0, Math.min(1, x)); return x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055; };
-    return '#' + rgb.map(v => Math.round(f(v) * 255).toString(16).padStart(2, '0')).join('');
-  }
-  UI.PCOL = [oklchHex(.66, .22, 22), oklchHex(.87, .17, 92), oklchHex(.74, .19, 150), oklchHex(.64, .18, 255), oklchHex(.63, .21, 318)];
-  UI.colorOf = (c) => c >= 0 ? UI.PCOL[c] : oklchHex(.5, .07, 140);
-  UI.GOLD = oklchHex(.86, .16, 88);
+  // particle colours (match the block faces in style.css)
+  UI.PCOL = ['#e8433d', '#f7bd0b', '#22c434', '#3562ee', '#9452e3'];
+  UI.colorOf = (c) => c >= 0 ? UI.PCOL[c] : '#5f8f3e';
+  UI.GOLD = '#ffc41c';
 
   // extra glyphs for special blocks
   Object.assign(BL.ICONS, {
@@ -136,11 +127,12 @@
     const cs = getComputedStyle(stage);
     const innerW = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const W = Math.min(innerW, 680);
-    const chrome = 16;
+    const chrome = 12;
     const short = innerHeight <= 640;
-    const slotW = Math.max(56, (W - (short ? 70 : 78) - 8 - 2 * 6) / 3);
-    const slotH = short ? slotW * 0.8 : slotW;
-    document.documentElement.style.setProperty('--mini', Math.round(BL.clamp(Math.min(slotW, slotH) / 5.7, 10, 26)) + 'px');
+    const slotW = Math.max(56, (W - 50 - 6 - 2 * 4) / 3);
+    const slotH = slotW * (short ? 0.8 : 0.86);
+    // Size tray pieces so a 5-long bar fits across a slot; a rare upright 5-bar may poke out a little (there are no slot boxes).
+    document.documentElement.style.setProperty('--mini', Math.round(BL.clamp(Math.min(slotW / 5.05, slotH / 4.6), 10, 26)) + 'px');
     let cell = Math.floor((W - chrome) / g.W);
     if (UI.S.phase === 'shop') cell = Math.min(cell, 46);
     else {
@@ -240,15 +232,18 @@
       const el = cellEls[i];
       if (g.room[i] < 0) continue;
       el.classList.toggle('off', S.phase === 'round' && !E.isActiveCell(S, i, rules));
-      el.classList.toggle('jtarget', !!freeTarget && !blocks[i] && !g.solid[i] && !byCell.has(i));
+      el.classList.toggle('jtarget', !!freeTarget && !g.solid[i] && !byCell.has(i));
       el.classList.toggle('itarget', !!armed && armed.target !== 'tray' && (armed.target === 'cell' || !!blocks[i]));
       const J = byCell.get(i);
-      let html = '';
+      // A joker is a floor tile: the block (if any) sits on it and the joker shows as a badge on top.
+      let html = blocks[i] ? blockHTML(blocks[i]) : '';
       if (J) {
         const Jtmp = Object.assign({}, J, { cell: i });
         const sleep = S.phase === 'round' && !E.jokerActive(S, Jtmp, rules);
-        html = UI.tokenHTML(J, ordOf.get(i), sleep);
-      } else if (blocks[i]) html = blockHTML(blocks[i]);
+        html += UI.tokenHTML(J, ordOf.get(i), sleep);
+      }
+      el.classList.toggle('jt', !!J);
+      if (J) el.dataset.r = BL.JOKERS[J.id].rarity; else delete el.dataset.r;
       if (el._h !== html) { el.innerHTML = html; el._h = html; }
     }
   };
@@ -292,14 +287,14 @@
     if (UI.mobile) {
       const left = live ? R.trays - R.trayNum + 1 : 0;
       const combo = live && R.combo >= 2 && !E.rules(S).nocombo ? 'Combo ×' + R.combo : '';
-      return `<div class="panel round-card mob">
-        <div class="mr1"><span class="rc-kind">${BL.ROUND_NAMES[ri]}</span><span class="rc-ante">Ante ${S.ante}</span>
-          ${live ? `<span class="mtrays"><span class="trays-pips">${trays}</span><b>${left}</b> ${left === 1 ? 'tray' : 'trays'} left</span>` : ''}</div>
-        <div class="mr2"><span class="score-big" id="score-big">${fmt(score)}</span><span class="mtarget">of <b>${fmt(target)}</b></span>
-          <span class="combo" id="combo">${combo}</span>
-          ${CT ? `<button class="mcontract${ct.done ? ' done' : ''}" data-tip="contract" aria-label="Side goal: ${esc(CT.desc)}, $${CT.reward}">${BL.icon(ct.done ? 'check' : 'plan')}$${CT.reward}</button>` : ''}</div>
+      // On a phone the boss shows as a chip in the top line; its rule sits in the chips x mult strip until the first clear.
+      return `<div class="round-card mob">
+        <div class="mr1">${B ? `<span class="mboss" data-tip="boss:${boss}">${BL.icon(B.icon)}<span>${B.name}</span></span>` : `<span class="rc-kind">${BL.ROUND_NAMES[ri]}</span>`}
+          ${CT ? `<button class="mcontract${ct.done ? ' done' : ''}" data-tip="contract" aria-label="Side goal: ${esc(CT.desc)}, $${CT.reward}">${BL.icon(ct.done ? 'check' : 'plan')}$${CT.reward}</button>` : ''}
+          ${live ? `<span class="mtrays"><span class="trays-pips">${trays}</span><b>${left}</b>${left === 1 ? 'tray' : 'trays'}</span>` : ''}</div>
+        <div class="mr2"><span class="score-big" id="score-big">${fmt(score)}</span><span class="mtarget">/ <b>${fmt(target)}</b></span>
+          <span class="combo" id="combo">${combo}</span></div>
         <div class="bar${score >= target ? ' fire' : ''}" id="score-bar"><i style="width:${pct}%"></i></div>
-        ${B ? `<div class="boss-line mob" data-tip="boss:${boss}">${BL.icon(B.icon)}<b>${B.name}</b><span>${B.desc}</span></div>` : ''}
       </div>`;
     }
     return `<div class="panel round-card">
@@ -366,8 +361,10 @@
     const S = UI.S, el = $('#right');
     if (S.phase === 'shop') { UI.renderShop(el); return; }
     const v = UI.view;
+    const bossId = UI.mobile && S.phase === 'round' && S.round && S.round.boss;
+    const idle = bossId ? `<span class="cn-empty boss">${esc(BL.BOSSES[bossId].desc)}</span>` : '<span class="cn-empty">Fill a row or column</span>';
     el.innerHTML = `<div class="panel scorebox">
-        <div class="clear-name" id="clear-name">${v.clearName ? esc(v.clearName) : '<span class="cn-empty">Fill a row or column</span>'}${v.clearSub ? `<small>${esc(v.clearSub)}</small>` : ''}</div>
+        <div class="clear-name" id="clear-name">${v.clearName ? esc(v.clearName) : idle}${v.clearSub ? `<small>${esc(v.clearSub)}</small>` : ''}</div>
         <div class="cm"><div class="chips" id="chips">${fmt(v.chips)}</div><div class="times">×</div><div class="mult" id="mult">${fmtM(v.mult)}</div></div>
         <div class="last-total" id="last-total">${esc(v.lastTotal)}</div>
       </div>` + UI.jokerPanelHTML(false) + UI.itemsPanelHTML(S.phase === 'round');
@@ -418,11 +415,14 @@
     for (const i of cells) { const r = Math.floor(i / g.W), c = i % g.W; if (r < minR) minR = r; if (c < minC) minC = c; if (c > maxC) maxC = c; }
     const first = cellEls[0];
     const wrap = $('#board-wrap').getBoundingClientRect(), o = first.getBoundingClientRect();
-    b.style.left = (o.left - wrap.left + (minC + maxC + 1) / 2 * cellPx) + 'px';
-    b.style.top = (o.top - wrap.top + minR * cellPx - 6) + 'px';
-    b.innerHTML = `<b>+${fmt(pv.total)}</b> ${esc(BL.CLEARS[pv.type] ? BL.CLEARS[pv.type].name : '')}${pv.clears > 1 ? ' +' + (pv.clears - 1) : ''}${pv.money ? ` <b>${pv.money > 0 ? '+' : '-'}$${Math.abs(pv.money)}</b>` : ''}${pv.reach ? ' · <b>Beats the target</b>' : ''}`;
+    b.innerHTML = `<b>+${fmt(pv.total)}</b> ${esc(BL.CLEARS[pv.type] ? BL.CLEARS[pv.type].name : '')}${pv.clears > 1 ? ' +' + (pv.clears - 1) : ''}${pv.flush ? ' · One colour' : ''}${pv.money ? ` <b>${pv.money > 0 ? '+' : '-'}$${Math.abs(pv.money)}</b>` : ''}${pv.reach ? ` · <b>${UI.mobile ? 'Beats it!' : 'Beats the target'}</b>` : ''}`;
     b.classList.toggle('win', !!pv.reach);
     b.hidden = false;
+    // keep the badge inside the board, even when the piece sits at an edge
+    const half = b.offsetWidth / 2 + 4;
+    const x = o.left - wrap.left + (minC + maxC + 1) / 2 * cellPx;
+    b.style.left = Math.max(half, Math.min(wrap.width - half, x)) + 'px';
+    b.style.top = Math.max(b.offsetHeight + 2, o.top - wrap.top + minR * cellPx - 6) + 'px';
   }
   function hideBadge() { $('#pv-badge').hidden = true; }
 
@@ -465,6 +465,12 @@
     UI.disarm();
     const el = UI.pieceEl(e.piece, e.rot, e.flip, 'carry');
     document.body.appendChild(el);
+    // The piece grows from tray size to board size as you pick it up.
+    if (!viaKey && !FX.calm) {
+      const mini = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mini')) || cellPx;
+      el.style.scale = BL.clamp(mini / cellPx, 0.3, 1);
+      requestAnimationFrame(() => requestAnimationFrame(() => { el.style.scale = 1; }));
+    }
     carry = { slot, el, sx: ev ? ev.clientX : 0, sy: ev ? ev.clientY : 0, moved: false, sticky: false, touch: !!(ev && ev.pointerType === 'touch'), anchor: null, key: null, pv: null, kb: !!viaKey, x: ev ? ev.clientX : 0, y: ev ? ev.clientY : 0 };
     const se = slotEl(slot); if (se) se.classList.add('lifted');
     UI.hideTip();
@@ -491,10 +497,24 @@
     const left = cx - w * cellPx / 2, top = cy - h * cellPx / 2;
     carry.el.style.transform = `translate(${left}px, ${top}px)`;
     const o = origin(), g = geo();
-    const a = [Math.round((top - o.y) / cellPx), Math.round((left - o.x) / cellPx)];
     const m = cellPx * 1.2;
     const near = cx > o.x - m && cx < o.x + g.W * cellPx + m && cy > o.y - m && cy < o.y + g.H * cellPx + m;
-    aimAt(near ? a : null);
+    aimAt(near ? snapAnchor((top - o.y) / cellPx, (left - o.x) / cellPx) : null);
+  }
+  // Forgiving snap, like the original: if the nearest spot doesn't fit, use the closest neighbouring spot that does.
+  function snapAnchor(fr, fc) {
+    const best = [Math.round(fr), Math.round(fc)];
+    const S = UI.S, rules = E.rules(S);
+    if (rules.blackout || E.canPlace(S, carry.slot, best[0], best[1], rules).ok) return best;
+    const cands = [];
+    for (const r of [Math.floor(fr), Math.ceil(fr)]) for (const c of [Math.floor(fc), Math.ceil(fc)]) {
+      if (r === best[0] && c === best[1]) continue;
+      const d = Math.hypot(r - fr, c - fc);
+      if (d < 0.95) cands.push({ r, c, d });
+    }
+    cands.sort((a, b) => a.d - b.d);
+    for (const k of cands) if (E.canPlace(S, carry.slot, k.r, k.c, rules).ok) return [k.r, k.c];
+    return best;
   }
   function kbPlace() {
     const o = origin();
@@ -517,12 +537,20 @@
     if (pv.ok) {
       const all = pv.cells.concat(pv.mirror || []);
       for (const i of all) if (cellEls[i]) cellEls[i].classList.add('ghost', 'g' + col);
-      for (const i of pv.lineCells) if (cellEls[i]) cellEls[i].classList.add('will');
+      // Like the original: every block in a line you're about to finish takes the piece's colour.
+      for (const i of pv.lineCells) {
+        if (!cellEls[i]) continue;
+        cellEls[i].classList.add('will', 'g' + col);
+        const tok = cellEls[i].querySelector('.token'); if (tok) tok.classList.add('lit');
+      }
       if (pv.total > 0) showBadge(pv, all);
     } else for (const i of pv.cells) if (cellEls[i]) cellEls[i].classList.add('bad');
   }
   function clearAim() {
-    for (const c of cellEls) if (c.classList.length > 1) c.classList.remove('ghost', 'g0', 'g1', 'g2', 'g3', 'g4', 'will', 'bad');
+    for (const c of cellEls) {
+      if (c.classList.length > 1) c.classList.remove('ghost', 'g0', 'g1', 'g2', 'g3', 'g4', 'will', 'bad');
+      const tok = c.lastElementChild; if (tok && tok.classList.contains('lit')) tok.classList.remove('lit');
+    }
     hideBadge();
   }
   function endCarry() {
@@ -595,19 +623,19 @@
     if (S.pendingJoker) {
       if (i == null) return;
       if (E.placeJoker(S, S.pendingJoker, i)) { SFX.place(1); UI.hint(null); UI.renderAll(); UI.popToken(i); UI.save(); }
-      else { UI.toast('Pick an empty cell', 'warn'); SFX.bad(); }
+      else { UI.toast('That tile already has a joker', 'warn'); SFX.bad(); }
       return;
     }
     if (moving) {
       if (i == null) return;
       const J = S.jokers.find(j => j.uid === moving.uid);
       if (J && J.cell === i) { moving = null; UI.hint(null); UI.renderBoard(); return; }
-      if (J && E.cellEmptyForJoker(S, i)) { J.cell = i; moving = null; SFX.place(1); UI.hint(null); UI.renderAll(); UI.popToken(i); UI.save(); }
-      else { UI.toast('Pick an empty cell', 'warn'); SFX.bad(); }
+      if (J && E.canHoldJoker(S, i)) { J.cell = i; moving = null; SFX.place(1); UI.hint(null); UI.renderAll(); UI.popToken(i); UI.save(); }
+      else { UI.toast('That tile already has a joker', 'warn'); SFX.bad(); }
       return;
     }
-    const tok = ev.target.closest('.token');
-    if (tok) { moving = { uid: +tok.dataset.uid }; SFX.pick(); UI.hint((UI.mobile ? 'Tap' : 'Pick') + ' an empty cell to move it to. ' + (UI.mobile ? 'Tap the joker again to cancel.' : 'Esc to cancel.')); UI.renderBoard(); }
+    const J = i != null ? E.jokerAt(S, i) : null;
+    if (J) { moving = { uid: J.uid }; SFX.pick(); UI.hint((UI.mobile ? 'Tap' : 'Pick') + ' a tile to move it to. ' + (UI.mobile ? 'Tap the joker again to cancel.' : 'Esc to cancel.')); UI.renderBoard(); }
   }
   UI.cancelMove = function () { if (moving) { moving = null; UI.hint(null); UI.renderBoard(); return true; } return false; };
 

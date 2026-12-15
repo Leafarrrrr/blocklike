@@ -6,9 +6,11 @@
   const cells = () => UI.cellEls();
 
   // ---------------------------------------------------------------- playback
+  let placeColor = null;   // colour of the piece just placed: the lines it finishes burst in that colour
   UI.play = async function (events) {
     UI.busy = true; document.body.classList.add('busy'); FX.skip = false;
     UI.hideTip();
+    placeColor = null;
     try { for (const ev of events) await playOne(ev); }
     catch (err) { console.error('playback', err); }
     finally {
@@ -42,6 +44,7 @@
         popBlocks(ev.cells.concat(ev.mirror || []));
         SFX.place(ev.cells.length);
         FX.haptic(8);
+        placeColor = ev.color;
         const se = $(`#tray .slot[data-slot="${ev.slot}"]`);
         if (se) { se.innerHTML = ''; se.className = 'slot'; delete se.dataset.tip; }
         await FX.wait(70);
@@ -123,11 +126,54 @@
 
   // ---------------------------------------------------------------- the clear + the joker relay (signature moment)
   function setCM(chips, mult) { UI.view.chips = chips; UI.view.mult = mult; const c = $('#chips'), m = $('#mult'); if (c) c.textContent = fmt(chips); if (m) m.textContent = fmtM(mult); }
+  // A flash of light runs along every cleared row, column and box, in the colour the line bursts in.
+  function spawnBeams(ev, tint) {
+    if (FX.calm) return;
+    const wrap = $('#board-wrap'), els = cells(); if (!wrap) return;
+    const wr = wrap.getBoundingClientRect();
+    const colOf = new Map(ev.cells.map((i, k) => [i, ev.colors[k]]));
+    for (const L of ev.lines) {
+      if (L.kind === 'diag') continue;
+      const a = els[L.cells[0]], b = els[L.cells[L.cells.length - 1]]; if (!a || !b) continue;
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      const x = Math.min(ra.left, rb.left) - wr.left, y = Math.min(ra.top, rb.top) - wr.top;
+      const w = Math.max(ra.right, rb.right) - wr.left - x, h = Math.max(ra.bottom, rb.bottom) - wr.top - y;
+      const c = tint != null ? tint : L.cells.map(i => colOf.get(i)).find(v => v != null && v >= 0);
+      const d = document.createElement('div');
+      d.className = 'beam' + (L.kind === 'col' ? ' col' : '');
+      d.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px;--bc:${c != null ? UI.PCOL[c] : '#ffffff'}`;
+      wrap.appendChild(d);
+      setTimeout(() => d.remove(), 480);
+    }
+  }
+  // Praise words, as in the original: the bigger the clear, the bigger the word. The total sits under it.
+  function praiseFor(ev) {
+    const combo = ev.combo >= 3 && !E.rules(UI.S).nocombo ? 'Combo ×' + ev.combo : '';
+    const W = { double: ['Good!', 1], cross: ['Good!', 1], triple: ['Great!', 2], mega: ['Excellent!', 3], hashtag: ['Amazing!', 3], sweep: ['Unbelievable!', 3] }[ev.type];
+    const total = '+' + fmt(ev.total);
+    if (W) return { text: W[0], tier: W[1], sub: total + (combo ? ' · ' + combo : '') };
+    if (combo) return { text: combo, tier: 1, sub: total };
+    return null;
+  }
+  function showPraise(p) {
+    const wrap = $('#board-wrap'); if (!wrap) return;
+    const el = document.createElement('div');
+    el.className = 'praise' + (p.tier > 1 ? ' p' + p.tier : '');
+    el.textContent = p.text;
+    wrap.appendChild(el);
+    let sub = null;
+    if (p.sub) { sub = document.createElement('div'); sub.className = 'praise-sub'; sub.textContent = p.sub; wrap.appendChild(sub); }
+    setTimeout(() => { el.remove(); if (sub) sub.remove(); }, FX.calm ? 900 : 1050);
+  }
   async function animClear(ev) {
     const els = cells(), S = UI.S;
     const lineCells = new Set();
     for (const L of ev.lines) for (const i of L.cells) lineCells.add(i);
-    for (const i of lineCells) els[i].classList.add('flash');
+    // As in the original, the lines you finish burst in the colour of the piece you just placed.
+    const tint = ev.chain === 0 && placeColor != null && placeColor >= 0 ? placeColor : null;
+    placeColor = null;
+    for (const i of lineCells) { els[i].classList.add('flash'); if (tint != null) els[i].classList.add('tint', 'g' + tint); }
+    spawnBeams(ev, tint);
     ev.lines.forEach((L, k) => SFX.clear(k, Math.min(ev.combo, 8)));
     FX.haptic(ev.n >= 3 || ev.type === 'sweep' ? [25, 40, 35] : 14);
     // name of the clear
@@ -140,15 +186,15 @@
     await FX.wait(ev.n >= 3 || ev.type === 'sweep' ? 170 : 110);   // hit-stop: heavier clears hold longer
     // burst blocks outward from the piece just placed
     const from = centreOf(UI.lastPlaceCells.length ? UI.lastPlaceCells : ev.cells);
-    const order = ev.cells.map((i, k) => { const p = FX.centre(els[i]); return { i, c: ev.colors[k], p, d: Math.hypot(p.x - from.x, p.y - from.y) }; }).sort((a, b) => a.d - b.d);
+    const order = ev.cells.map((i, k) => { const p = FX.centre(els[i]); return { i, c: lineCells.has(i) && tint != null ? tint : ev.colors[k], p, d: Math.hypot(p.x - from.x, p.y - from.y) }; }).sort((a, b) => a.d - b.d);
     const stagger = Math.max(6, Math.min(16, 260 / Math.max(1, order.length)));
     order.forEach((o, k) => setTimeout(() => {
       const b = els[o.i].querySelector('.block'); if (b) b.classList.add('boom');
-      FX.burst(o.p.x, o.p.y, UI.colorOf(o.c), 6, { speed: 260, size: UI.cellPx() * 0.15 });
+      FX.burst(o.p.x, o.p.y, UI.colorOf(o.c), 7, { speed: 280, size: UI.cellPx() * 0.15 });
     }, FX.dur(k * stagger)));
     for (const bi of ev.bombs || []) { const p = FX.centre(els[bi]); FX.burst(p.x, p.y, '#ffb347', 18, { speed: 480 }); FX.shake(0.25); SFX.blast(); }
     await FX.wait(Math.min(300, order.length * stagger) + 140);
-    for (const i of lineCells) els[i].classList.remove('flash');
+    for (const i of lineCells) els[i].classList.remove('flash', 'tint', 'g0', 'g1', 'g2', 'g3', 'g4');
     UI.renderBoard(ev.board);
     await runSteps(ev);
     await slam(ev);
@@ -191,7 +237,9 @@
     const target = R ? R.target : 1;
     const big = ev.total >= target * 0.5 || ev.type === 'sweep';
     const c = boardCentre();
-    FX.float('+' + fmt(ev.total), c.x, c.y, 'total' + (big ? ' big' : ''), { rise: 36, dur: 1100 });
+    const praise = praiseFor(ev);
+    if (praise) showPraise(praise);
+    else FX.float('+' + fmt(ev.total), c.x, c.y, 'total' + (big ? ' big' : ''), { rise: 36, dur: 1100 });
     SFX.total(big);
     FX.shake(Math.min(0.55, 0.1 + (ev.total / target) * 0.4));
     UI.view.lastTotal = fmt(ev.chips) + ' × ' + fmtM(ev.mult) + ' = ' + fmt(ev.total);
@@ -199,12 +247,11 @@
     if (ev.type === 'sweep') {
       SFX.sweep();
       FX.confetti(c.x, c.y, UI.PCOL.concat(UI.GOLD), 150);
-      UI.banner('CLEAN SWEEP!', '', 1300);
     }
     const scoreEl = $('#score-big');
     const prev = ev.score - ev.total;
     UI.updateScoreBar(ev.score);
-    if (scoreEl) await FX.countTo(scoreEl, prev, ev.score, 520);
+    if (scoreEl) { await FX.countTo(scoreEl, prev, ev.score, 520); FX.pop(scoreEl, 'bump', 300); }
     $('#money').textContent = '$' + ev.moneyAfter;
     await FX.wait(ev.type === 'sweep' ? 500 : 120);
   }
@@ -273,7 +320,7 @@
     if (o.sold) return '';
     if (S.money < o.cost) return 'Need $' + (o.cost - S.money) + ' more';
     if (o.kind === 'joker' && S.jokers.length >= C.maxJokers) return 'Joker slots full';
-    if (o.kind === 'joker' && !E.freeJokerCells(S).length) return 'No empty cell';
+    if (o.kind === 'joker' && !E.freeJokerCells(S).length) return 'No free tile';
     if (o.kind === 'item' && S.items.length >= C.maxItems) return 'Item slots full';
     return '';
   }
@@ -316,7 +363,7 @@
     const pending = S.pendingJoker ? S.jokers.find(j => j.uid === S.pendingJoker) : null;
     el.innerHTML = `<div class="panel shop">
       <div class="shop-head"><h2>Shop</h2><div class="money">$${S.money}</div><button class="btn go" id="btn-next"${pending ? ' disabled' : ''}>Next round ${BL.icon('play')}</button></div>
-      ${pending ? `<div class="shop-note">Place your <b>${esc(BL.JOKERS[pending.id].name)}</b>: ${UI.mobile ? 'tap' : 'click'} an empty cell on the board.</div>` : ''}
+      ${pending ? `<div class="shop-note">Place your <b>${esc(BL.JOKERS[pending.id].name)}</b>: ${UI.mobile ? 'tap' : 'click'} any tile on the board. Blocks can sit on top of it.</div>` : ''}
       <div class="shop-sec"><h3>Jokers</h3><div class="cards">${sh.jokers.map(jokerCard).join('') || '<p class="empty-note">Nothing left to buy.</p>'}</div></div>
       <div class="shop-sec"><h3>Pieces for your bag</h3><div class="cards">${sh.pieces.map(pieceCard).join('')}</div></div>
       <div class="shop-sec"><h3>Upgrades and items</h3><div class="cards">${sh.cons.map(consCard).join('')}</div></div>
@@ -359,7 +406,7 @@
     if (!r.ok) { UI.toast(r.why, 'warn'); SFX.bad(); return; }
     SFX.buy(); FX.haptic(10);
     const o = r.offer;
-    if (o.kind === 'joker') UI.hint('Place your ' + BL.JOKERS[o.id].name + ': ' + (UI.mobile ? 'tap' : 'click') + ' an empty cell on the board.');
+    if (o.kind === 'joker') UI.hint('Place your ' + BL.JOKERS[o.id].name + ': ' + (UI.mobile ? 'tap' : 'click') + ' any tile on the board.');
     else if (o.kind === 'plan') { const D = o.clear === 'flush' ? BL.FLUSH : BL.CLEARS[o.clear]; UI.toast(D.name + ' is now level ' + UI.S.levels[o.clear], 'gold'); }
     else if (o.kind === 'piece') UI.toast(UI.pieceName(o.piece) + ' added to your bag', 'gold');
     else if (o.kind === 'item') UI.toast(BL.ITEMS[o.id].name + ' ready for the next round', 'gold');
@@ -535,7 +582,7 @@
       <ol class="help-list">
         <li><div><b>Drag a piece from your tray onto the board.</b> Fill a whole row or column and it clears. You can't turn pieces unless a joker lets you.</div></li>
         <li><div><b>Clears score Chips × Mult.</b> More lines at once, combos and one-colour lines score more. Beat the target before your trays run out.</div></li>
-        <li><div><b>Jokers sit on the board.</b> They count as filled, so lines through them are easier, but they take space. They fire in reading order: left to right, top to bottom.</div></li>
+        <li><div><b>Jokers are tiles on the board.</b> Blocks go right on top of them, so they never take up space. Line jokers fire when a cleared line runs through their tile. They fire in reading order: left to right, top to bottom.</div></li>
         <li><div><b>Blocks stay between the 3 rounds of an ante.</b> Leave yourself room for the boss. Each new ante starts with a clean board.</div></li>
         <li><div><b>Bosses break one rule.</b> You can see each ante's boss before you start.</div></li>
         <li><div><b>Spend cash in the shop between rounds.</b> Or save it: you get $1 interest for every $5 you hold (up to $5).</div></li>

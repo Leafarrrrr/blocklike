@@ -1,9 +1,9 @@
-/* Blocklike - jokers. They live ON the board: they count as filled, take up space,
-   and fire in reading order (left to right, top to bottom) when you clear. */
+/* Blocklike - jokers. They're tiles on the board floor: blocks go on top of them, they never take up space,
+   and they fire in reading order (left to right, top to bottom) when you clear. */
 (function (BL) {
   'use strict';
 
-  // trigger: 'line' = fires when a cleared line runs through its cell
+  // trigger: 'line' = fires when a cleared line runs through its tile
   //          'near' = cares about what's around it
   //          'always' = fires on every clear
   //          'passive' = changes the rules while it's on the board
@@ -59,8 +59,8 @@
     },
     neighbour: {
       name: 'Good Neighbour', rarity: 1, cost: 5, trigger: 'near', icon: 'house',
-      desc: '+3 Mult for each cleared block touching it.',
-      onScore(ctx, J) { const n = ctx.blocks.filter(b => ctx.touches(J.cell, b.i)).length; if (n) ctx.addMult(3 * n, J); },
+      desc: '+3 Mult for each cleared block on it or next to it.',
+      onScore(ctx, J) { const n = ctx.blocks.filter(b => b.i === J.cell || ctx.touches(J.cell, b.i)).length; if (n) ctx.addMult(3 * n, J); },
     },
     lonewolf: {
       name: 'Lone Wolf', rarity: 1, cost: 4, trigger: 'always', icon: 'one',
@@ -184,7 +184,7 @@
 
   BL.JOKER_IDS = Object.keys(BL.JOKERS);
   BL.TRIGGER_TEXT = {
-    line: 'Fires when a cleared line runs through it',
+    line: 'Fires when a cleared line runs through its tile',
     near: 'Cares about what is next to it',
     always: 'Fires on every clear',
     passive: 'Always on while it is on the board',

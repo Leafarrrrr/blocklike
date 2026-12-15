@@ -11,26 +11,25 @@ const RUNS = +process.argv[2] || 20, BOARD = process.argv[3] || 'standard', STAK
 const VERBOSE = process.argv.includes('-v');
 
 function quick(state, g, rules, cells, lines) {
-  // occupancy after placing, then count full lines + board shape
+  // occupancy after placing, then count full lines + board shape (joker tiles don't take space)
   const occ = state.blocks.map(b => b ? 1 : 0);
-  const jc = new Set(state.jokers.filter(J => J.cell != null).map(J => J.cell));
   for (const i of cells) occ[i] = 1;
   let full = 0; const clearSet = new Set();
   for (const L of lines) {
     let ok = true, any = false;
-    for (const i of L.cells) { if (g.solid[i] || jc.has(i)) continue; if (!occ[i]) { ok = false; break; } any = true; }
+    for (const i of L.cells) { if (g.solid[i]) continue; if (!occ[i]) { ok = false; break; } any = true; }
     if (ok && any) { full++; for (const i of L.cells) clearSet.add(i); }
   }
   for (const i of clearSet) occ[i] = 0;
   let empty = 0, holes = 0;
   for (let i = 0; i < g.N; i++) {
-    if (g.room[i] < 0 || g.solid[i] || jc.has(i) || occ[i]) continue;
+    if (g.room[i] < 0 || g.solid[i] || occ[i]) continue;
     empty++;
     const r = Math.floor(i / g.W), c = i % g.W; let nb = 0;
     for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
       const rr = r + dr, cc = c + dc;
       if (rr < 0 || rr >= g.H || cc < 0 || cc >= g.W) { nb++; continue; }
-      const j = rr * g.W + cc; if (g.room[j] < 0 || g.solid[j] || jc.has(j) || occ[j]) nb++;
+      const j = rr * g.W + cc; if (g.room[j] < 0 || g.solid[j] || occ[j]) nb++;
     }
     if (nb >= 3) holes++;
   }

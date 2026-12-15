@@ -133,7 +133,7 @@
       'BLOCKLIKE'.split('').forEach((ch, k) => {
         if (k === 5) { const br = document.createElement('i'); br.className = 'logo-br'; logo.appendChild(br); }
         const s = document.createElement('span');
-        s.className = 'lt' + (FX.calm ? '' : ' drop');
+        s.className = 'lt bevel' + (FX.calm ? '' : ' drop');
         s.style.setProperty('--kc', `var(--k${[0, 1, 2, 3, 4, 3, 2, 1, 0][k]})`);
         s.style.animationDelay = (k * 55) + 'ms';
         s.textContent = ch;

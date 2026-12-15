@@ -23,7 +23,6 @@ function invariants(state, where) {
     if (!b) return;
     if (g.room[i] < 0) throw new Error(where + ': block in void ' + i);
     if (g.solid[i]) throw new Error(where + ': block on solid ' + i);
-    if (jc.has(i)) throw new Error(where + ': block on joker ' + i);
   });
   if (!isFinite(state.money)) throw new Error(where + ': money NaN');
   if (state.round && !isFinite(state.round.score)) throw new Error(where + ': score NaN');
